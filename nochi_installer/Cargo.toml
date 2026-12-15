@@ -1,0 +1,12 @@
+[package]
+name = "nochi_installer"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "NochiInstaller"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.29"
+egui = "0.29"
