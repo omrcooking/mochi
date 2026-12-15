@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mochi — Simple P2P LAN Tunnel</title>
+  <style>
+    :root {
+      --bg: #14161d;
+      --card: #1c1f29;
+      --border: #2c3140;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --mint: #4ade80;
+      --rose: #fb7185;
+      --on-mint: #0f1713;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 48px 24px;
+      width: 100%;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 56px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.25rem;
+    }
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--mint);
+      display: inline-block;
+    }
+    .nav-link {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.95rem;
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: 8px;
+      transition: border-color 0.15s, color 0.15s;
+    }
+    .nav-link:hover { border-color: var(--mint); color: var(--text); }
+    .hero {
+      text-align: center;
+      margin-bottom: 52px;
+    }
+    .hero h1 {
+      font-size: 2.8rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 14px;
+    }
+    .hero p {
+      color: var(--muted);
+      font-size: 1.15rem;
+      max-width: 580px;
+      margin: 0 auto 32px;
+    }
+    .cta-row {
+      display: flex;
+      justify-content: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .btn-primary {
+      background: var(--mint);
+      color: var(--on-mint);
+      font-weight: 700;
+      text-decoration: none;
+      padding: 13px 26px;
+      border-radius: 10px;
+      font-size: 1rem;
+      transition: transform 0.12s, opacity 0.15s;
+    }
+    .btn-primary:hover { opacity: 0.92; transform: translateY(-1px); }
+    .btn-secondary {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-weight: 600;
+      text-decoration: none;
+      padding: 13px 22px;
+      border-radius: 10px;
+      font-size: 1rem;
+      transition: border-color 0.15s;
+    }
+    .btn-secondary:hover { border-color: var(--mint); }
+    .sub-downloads {
+      margin-top: 14px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+    .sub-downloads a { color: var(--mint); text-decoration: none; }
+    .sub-downloads a:hover { text-decoration: underline; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 18px;
+      margin-top: 24px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+    }
+    .card h3 {
+      font-size: 1.08rem;
+      margin-bottom: 8px;
+      color: var(--text);
+    }
+    .card p { color: var(--muted); font-size: 0.94rem; }
+    code {
+      background: #12141a;
+      border: 1px solid var(--border);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-family: Consolas, monospace;
+      color: var(--mint);
+      font-size: 0.88rem;
+    }
+    footer {
+      margin-top: auto;
+      text-align: center;
+      padding: 24px;
+      color: var(--muted);
+      font-size: 0.88rem;
+      border-top: 1px solid var(--border);
+    }
+    footer a { color: var(--text); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand"><span class="dot"></span> Mochi</div>
+      <a class="nav-link" href="https://github.com/omrcooking/mochi" target="_blank" rel="noopener">GitHub Source</a>
+    </header>
+
+    <section class="hero">
+      <h1>Play co-op over LAN, anywhere.</h1>
+      <p>
+        An open-source, lightweight P2P tunnel written in Rust &amp; egui.
+        No accounts, no central servers, no port forwarding.
+      </p>
+      <div class="cta-row">
+        <a class="btn-primary" href="https://github.com/omrcooking/mochi/releases/latest/download/Mochi-Windows.zip">
+          Download for Windows (.zip)
+        </a>
+        <a class="btn-secondary" href="https://github.com/omrcooking/mochi/releases/latest/download/Nochi.exe">
+          Download Nochi.exe
+        </a>
+      </div>
+      <div class="sub-downloads">
+        Includes <code>Nochi.exe</code> + <code>MochiNetwork.dll</code> &middot;
+        <a href="https://github.com/omrcooking/mochi/releases/latest/download/MochiNetwork.dll">Download MochiNetwork.dll</a>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h3>1. Host a Room</h3>
+        <p>Launch <code>Nochi.exe</code>, click <strong>Create Room</strong>, and share your <code>MOCHI1:...</code> invite code with your friend.</p>
+      </div>
+      <div class="card">
+        <h3>2. Friend Joins</h3>
+        <p>Your friend pastes the invite code in <strong>Join Room</strong>. Mochi punches NAT and opens an encrypted <code>ChaCha20Poly1305</code> tunnel.</p>
+      </div>
+      <div class="card">
+        <h3>3. Connect in Game</h3>
+        <p>In your game's Join LAN / Direct IP screen, connect to <code>127.0.0.1</code> and play together.</p>
+      </div>
+    </section>
+  </div>
+
+  <footer>
+    Open source under MIT License &middot; <a href="https://github.com/omrcooking/mochi">github.com/omrcooking/mochi</a>
+  </footer>
+</body>
+</html>
