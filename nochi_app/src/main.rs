@@ -493,31 +493,53 @@ impl eframe::App for MochiApp {
                                             }
                                         });
                                     } else {
+                                        let tunnel_ready = st.peers.iter().any(|p| p.connected);
+                                        let (box_bg, box_border, title_col, title_txt) =
+                                            if tunnel_ready {
+                                                (
+                                                    egui::Color32::from_rgb(24, 42, 34),
+                                                    egui::Color32::from_rgb(46, 92, 68),
+                                                    ACCENT_MINT,
+                                                    "Tunnel Connected — Ready to Play",
+                                                )
+                                            } else {
+                                                (
+                                                    egui::Color32::from_rgb(44, 38, 22),
+                                                    egui::Color32::from_rgb(100, 82, 36),
+                                                    ACCENT_AMBER,
+                                                    "Waiting for P2P Tunnel...",
+                                                )
+                                            };
                                         egui::Frame::none()
-                                            .fill(egui::Color32::from_rgb(24, 42, 34))
-                                            .stroke(egui::Stroke::new(
-                                                1.0,
-                                                egui::Color32::from_rgb(46, 92, 68),
-                                            ))
+                                            .fill(box_bg)
+                                            .stroke(egui::Stroke::new(1.0, box_border))
                                             .rounding(10.0)
                                             .inner_margin(14.0)
                                             .show(ui, |ui| {
                                                 ui.label(
-                                                    egui::RichText::new(
-                                                        "Local Game Address",
-                                                    )
-                                                    .size(15.0)
-                                                    .strong()
-                                                    .color(ACCENT_MINT),
+                                                    egui::RichText::new(title_txt)
+                                                        .size(15.0)
+                                                        .strong()
+                                                        .color(title_col),
                                                 );
                                                 ui.add_space(4.0);
-                                                ui.label(
-                                                    egui::RichText::new(
-                                                        "In your game, go to Join LAN Game / Enter IP and use:",
-                                                    )
-                                                    .size(13.0)
-                                                    .color(TEXT_PRIMARY),
-                                                );
+                                                if !tunnel_ready {
+                                                    ui.label(
+                                                        egui::RichText::new(
+                                                            "Send your Response Code below to the Host so both sides can punch NAT, then join 127.0.0.1:",
+                                                        )
+                                                        .size(12.5)
+                                                        .color(TEXT_PRIMARY),
+                                                    );
+                                                } else {
+                                                    ui.label(
+                                                        egui::RichText::new(
+                                                            "In your game, go to Join LAN Game / Enter IP and use:",
+                                                        )
+                                                        .size(13.0)
+                                                        .color(TEXT_PRIMARY),
+                                                    );
+                                                }
                                                 ui.add_space(8.0);
                                                 ui.horizontal(|ui| {
                                                     ui.label(

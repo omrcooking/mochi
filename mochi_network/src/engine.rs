@@ -551,7 +551,7 @@ impl MochiEngine {
                             // Find or create a dedicated local relay socket for this peer
                             let relay_sock_opt = {
                                 let mut st = shared.lock().unwrap();
-                                let peer_key = st
+                                let mut peer_key = st
                                     .peers
                                     .iter()
                                     .find(|(_, p)| {
@@ -559,6 +559,40 @@ impl MochiEngine {
                                             || p.candidates.contains(&src_addr)
                                     })
                                     .map(|(k, _)| *k);
+
+                                // Fallback: match by IP if symmetric NAT changed the source port
+                                if peer_key.is_none() {
+                                    peer_key = st
+                                        .peers
+                                        .iter()
+                                        .find(|(_, p)| {
+                                            p.active_endpoint.map(|a| a.ip()) == Some(src_addr.ip())
+                                                || p.candidates.iter().any(|a| a.ip() == src_addr.ip())
+                                        })
+                                        .map(|(k, _)| *k);
+                                }
+
+                                // Fallback: authenticated packet from new NAT port -> auto-register
+                                if peer_key.is_none() {
+                                    let mut auto_vip = st.virtual_ip;
+                                    auto_vip[3] = (st.peers.len() as u8).saturating_add(10);
+                                    st.peers.insert(
+                                        auto_vip,
+                                        PeerState {
+                                            name: "Friend".to_string(),
+                                            virtual_ip: auto_vip,
+                                            candidates: vec![src_addr],
+                                            active_endpoint: Some(src_addr),
+                                            last_seen: Some(Instant::now()),
+                                            rtt_ms: None,
+                                            tx_bytes: 0,
+                                            rx_bytes: 0,
+                                            host_relay_socket: None,
+                                        },
+                                    );
+                                    st.log(format!("Peer connected (auto): {src_addr}"));
+                                    peer_key = Some(auto_vip);
+                                }
 
                                 if let Some(pk) = peer_key {
                                     let peer = st.peers.get_mut(&pk).unwrap();
