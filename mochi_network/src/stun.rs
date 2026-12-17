@@ -3,18 +3,62 @@ use std::time::Duration;
 
 const STUN_SERVERS: &[&str] = &[
     "stun.l.google.com:19302",
-    "stun1.l.google.com:19302",
     "stun.cloudflare.com:3478",
+    "stun1.l.google.com:19302",
 ];
 
 const STUN_MAGIC_COOKIE: u32 = 0x2112_A442;
 
-/// Queries public STUN servers using the provided UDP socket so the returned
-/// external `SocketAddr` corresponds to the exact NAT mapping of `socket`.
-pub fn discover_public_addr(socket: &UdpSocket) -> Option<SocketAddr> {
-    let prev_timeout = socket.read_timeout().ok().flatten();
-    let _ = socket.set_read_timeout(Some(Duration::from_millis(1200)));
+pub struct StunInfo {
+    pub public_addr: Option<SocketAddr>,
+    pub is_symmetric: bool,
+    pub alt_port: Option<u16>,
+}
 
+/// Queries two different public STUN servers using the provided UDP socket so
+/// we get the external `SocketAddr` and detect Symmetric NAT (port changes per destination).
+pub fn discover_nat_info(socket: &UdpSocket) -> StunInfo {
+    let prev_timeout = socket.read_timeout().ok().flatten();
+    let _ = socket.set_read_timeout(Some(Duration::from_millis(900)));
+
+    let mut first: Option<SocketAddr> = None;
+    let mut second: Option<SocketAddr> = None;
+
+    for server in STUN_SERVERS {
+        let Ok(addrs) = server.to_socket_addrs() else {
+            continue;
+        };
+        for addr in addrs.filter(|a| a.is_ipv4()) {
+            if let Some(mapped) = query_single_stun(socket, addr) {
+                if first.is_none() {
+                    first = Some(mapped);
+                } else if second.is_none() {
+                    second = Some(mapped);
+                }
+                break;
+            }
+        }
+        if first.is_some() && second.is_some() {
+            break;
+        }
+    }
+
+    let _ = socket.set_read_timeout(prev_timeout);
+
+    let is_symmetric = match (first, second) {
+        (Some(a), Some(b)) => a.ip() != b.ip() || a.port() != b.port(),
+        _ => false,
+    };
+    let alt_port = second.map(|b| b.port()).filter(|&p| Some(p) != first.map(|a| a.port()));
+
+    StunInfo {
+        public_addr: first,
+        is_symmetric,
+        alt_port,
+    }
+}
+
+fn query_single_stun(socket: &UdpSocket, server: SocketAddr) -> Option<SocketAddr> {
     let mut tx_id = [0u8; 12];
     let _ = getrandom::getrandom(&mut tx_id);
 
@@ -27,31 +71,15 @@ pub fn discover_public_addr(socket: &UdpSocket) -> Option<SocketAddr> {
     req[4..8].copy_from_slice(&STUN_MAGIC_COOKIE.to_be_bytes());
     req[8..20].copy_from_slice(&tx_id);
 
-    let mut result = None;
-    let mut buf = [0u8; 512];
-
-    for server in STUN_SERVERS {
-        let Ok(addrs) = server.to_socket_addrs() else {
-            continue;
-        };
-        for addr in addrs.filter(|a| a.is_ipv4()) {
-            if socket.send_to(&req, addr).is_err() {
-                continue;
-            }
-            if let Ok((len, _)) = socket.recv_from(&mut buf) {
-                if let Some(mapped) = parse_stun_response(&buf[..len], &tx_id) {
-                    result = Some(mapped);
-                    break;
-                }
-            }
-        }
-        if result.is_some() {
-            break;
-        }
+    if socket.send_to(&req, server).is_err() {
+        return None;
     }
 
-    let _ = socket.set_read_timeout(prev_timeout);
-    result
+    let mut buf = [0u8; 512];
+    if let Ok((len, _)) = socket.recv_from(&mut buf) {
+        return parse_stun_response(&buf[..len], &tx_id);
+    }
+    None
 }
 
 fn parse_stun_response(data: &[u8], expected_tx: &[u8; 12]) -> Option<SocketAddr> {

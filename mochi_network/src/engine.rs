@@ -3,7 +3,7 @@ use crate::crypto::{
     InviteToken,
 };
 use crate::protocol::MochiPacket;
-use crate::stun::{discover_local_ip, discover_public_addr};
+use crate::stun::{discover_local_ip, discover_nat_info};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
@@ -52,6 +52,7 @@ struct PeerState {
     virtual_ip: [u8; 4],
     candidates: Vec<SocketAddr>,
     active_endpoint: Option<SocketAddr>,
+    added_at: Instant,
     last_seen: Option<Instant>,
     rtt_ms: Option<u64>,
     tx_bytes: u64,
@@ -153,7 +154,8 @@ impl MochiEngine {
 
         let local_ip = discover_local_ip();
         let local_addr = local_ip.map(|ip| SocketAddr::new(ip.into(), local_port));
-        let public_addr = discover_public_addr(&socket);
+        let stun = discover_nat_info(&socket);
+        let public_addr = stun.public_addr;
 
         let room_key = generate_random_key();
         let virtual_ip = generate_virtual_ip(true);
@@ -194,6 +196,17 @@ impl MochiEngine {
             ));
             if let Some(pub_a) = public_addr {
                 st.log(format!("STUN Public Endpoint: {pub_a}"));
+                if stun.is_symmetric {
+                    let alt = stun
+                        .alt_port
+                        .map(|p| format!(" (alt port: {p})"))
+                        .unwrap_or_default();
+                    st.log(format!(
+                        "NAT Type: Symmetric NAT{alt} — direct P2P may be blocked if peer is also Symmetric/CGNAT."
+                    ));
+                } else {
+                    st.log("NAT Type: Cone NAT (P2P friendly).");
+                }
             } else {
                 st.log("STUN unreachable; using local network address.");
             }
@@ -230,7 +243,8 @@ impl MochiEngine {
 
         let local_ip = discover_local_ip();
         let local_addr = local_ip.map(|ip| SocketAddr::new(ip.into(), local_port));
-        let public_addr = discover_public_addr(&tunnel_sock);
+        let stun = discover_nat_info(&tunnel_sock);
+        let public_addr = stun.public_addr;
 
         let game_port = if game_port_override == 0 {
             host_token.game_port
@@ -301,6 +315,7 @@ impl MochiEngine {
                     virtual_ip: host_token.virtual_ip,
                     candidates,
                     active_endpoint: None,
+                    added_at: Instant::now(),
                     last_seen: None,
                     rtt_ms: None,
                     tx_bytes: 0,
@@ -313,6 +328,22 @@ impl MochiEngine {
                 Ipv4Addr::from(my_vip),
                 host_token.name
             ));
+            if let Some(pub_a) = public_addr {
+                st.log(format!("STUN Public Endpoint: {pub_a}"));
+                if stun.is_symmetric {
+                    let alt = stun
+                        .alt_port
+                        .map(|p| format!(" (alt port: {p})"))
+                        .unwrap_or_default();
+                    st.log(format!(
+                        "NAT Type: Symmetric NAT{alt} — direct P2P may be blocked if Host is also Symmetric/CGNAT."
+                    ));
+                } else {
+                    st.log("NAT Type: Cone NAT (P2P friendly).");
+                }
+            } else {
+                st.log("STUN unreachable; using local network address.");
+            }
             st.log(format!(
                 "Join 127.0.0.1 in your game (UDP {game_port})."
             ));
@@ -353,6 +384,7 @@ impl MochiEngine {
             virtual_ip: token.virtual_ip,
             candidates: Vec::new(),
             active_endpoint: None,
+            added_at: Instant::now(),
             last_seen: None,
             rtt_ms: None,
             tx_bytes: 0,
@@ -468,6 +500,7 @@ impl MochiEngine {
                                     virtual_ip,
                                     candidates: vec![src_addr],
                                     active_endpoint: Some(src_addr),
+                                    added_at: Instant::now(),
                                     last_seen: Some(Instant::now()),
                                     rtt_ms: None,
                                     tx_bytes: 0,
@@ -583,6 +616,7 @@ impl MochiEngine {
                                             virtual_ip: auto_vip,
                                             candidates: vec![src_addr],
                                             active_endpoint: Some(src_addr),
+                                            added_at: Instant::now(),
                                             last_seen: Some(Instant::now()),
                                             rtt_ms: None,
                                             tx_bytes: 0,
@@ -774,9 +808,25 @@ impl MochiEngine {
         let ping_seq = self.ping_seq.clone();
 
         thread::spawn(move || {
+            let mut tick: u64 = 0;
             while running.load(Ordering::Relaxed) {
-                Self::send_keepalive_and_ping(&shared, &sock, &total_tx, &ping_seq);
-                for _ in 0..20 {
+                let any_disconnected = {
+                    let st = shared.lock().unwrap();
+                    let now = Instant::now();
+                    st.peers.values().any(|p| {
+                        !p.last_seen
+                            .map(|t| now.duration_since(t) < Duration::from_secs(10))
+                            .unwrap_or(false)
+                    })
+                };
+
+                // Punch fast (every 300ms) while connecting; keepalive every 2s once connected
+                if any_disconnected || tick % 7 == 0 {
+                    Self::send_keepalive_and_ping(&shared, &sock, &total_tx, &ping_seq, tick);
+                }
+                tick = tick.wrapping_add(1);
+
+                for _ in 0..3 {
                     if !running.load(Ordering::Relaxed) {
                         return;
                     }
@@ -787,7 +837,7 @@ impl MochiEngine {
     }
 
     fn send_pings(&self, sock: &UdpSocket) {
-        Self::send_keepalive_and_ping(&self.shared, sock, &self.total_tx, &self.ping_seq);
+        Self::send_keepalive_and_ping(&self.shared, sock, &self.total_tx, &self.ping_seq, 0);
     }
 
     fn send_keepalive_and_ping(
@@ -795,16 +845,18 @@ impl MochiEngine {
         sock: &UdpSocket,
         total_tx: &Arc<AtomicU64>,
         ping_seq: &Arc<AtomicU64>,
+        tick: u64,
     ) {
+        let now = Instant::now();
         let (room_key, my_name, my_vip, targets) = {
             let st = shared.lock().unwrap();
             let mut list: Vec<([u8; 4], Vec<SocketAddr>, bool)> = Vec::new();
             for (vip, p) in &st.peers {
                 let is_connected = p
                     .last_seen
-                    .map(|t| Instant::now().duration_since(t) < Duration::from_secs(10))
+                    .map(|t| now.duration_since(t) < Duration::from_secs(10))
                     .unwrap_or(false);
-                let addrs = if let Some(ep) = p.active_endpoint {
+                let mut addrs = if let Some(ep) = p.active_endpoint {
                     if is_connected {
                         vec![ep]
                     } else {
@@ -813,6 +865,29 @@ impl MochiEngine {
                 } else {
                     p.candidates.clone()
                 };
+
+                // Sequential Symmetric NAT port-prediction fallback:
+                // after 2s without response, probe nearby ports (±1..=8) every ~1.2s
+                if !is_connected
+                    && now.duration_since(p.added_at) >= Duration::from_secs(2)
+                    && tick % 4 == 0
+                {
+                    if let Some(first) = p.candidates.first().copied() {
+                        let base_port = first.port();
+                        for delta in 1i32..=8 {
+                            for sign in [1i32, -1i32] {
+                                let cand_port = base_port as i32 + sign * delta;
+                                if (1..=65535).contains(&cand_port) {
+                                    let probe = SocketAddr::new(first.ip(), cand_port as u16);
+                                    if !addrs.contains(&probe) {
+                                        addrs.push(probe);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 list.push((*vip, addrs, is_connected));
             }
             (st.room_key, st.player_name.clone(), st.virtual_ip, list)
