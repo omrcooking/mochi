@@ -81,6 +81,15 @@ impl MochiApp {
         self.last_poll = Instant::now();
     }
 
+    fn leave_room(&mut self) {
+        if let Ok(d) = &self.dll {
+            d.stop();
+        }
+        self.peer_code_input.clear();
+        self.notice = Some(("Left room.".to_string(), false));
+        self.refresh_status();
+    }
+
     fn draw_title_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("custom_title_bar")
             .exact_height(42.0)
@@ -206,28 +215,15 @@ impl eframe::App for MochiApp {
                         } else {
                             TEXT_PRIMARY
                         };
-                        let power_btn = egui::Button::new(
-                            egui::RichText::new("⏻").size(20.0).color(icon_color),
-                        )
-                        .fill(btn_fill)
-                        .rounding(22.0)
-                        .min_size(egui::vec2(44.0, 44.0));
-
-                        if ui
-                            .add(power_btn)
+                        let power_resp = power_circle_button(ui, btn_fill, icon_color)
                             .on_hover_text(if is_active {
-                                "Disconnect"
+                                "Leave Room"
                             } else {
                                 "Offline"
-                            })
-                            .clicked()
-                            && is_active
-                        {
-                            if let Ok(d) = &self.dll {
-                                d.stop();
-                            }
-                            self.notice = Some(("Disconnected.".to_string(), false));
-                            self.refresh_status();
+                            });
+
+                        if power_resp.clicked() && is_active {
+                            self.leave_room();
                         }
 
                         ui.add_space(8.0);
@@ -492,6 +488,13 @@ impl eframe::App for MochiApp {
                                                 self.refresh_status();
                                             }
                                         });
+
+                                        ui.add_space(16.0);
+                                        if primary_button(ui, "Close Room", ACCENT_ROSE, 150.0)
+                                            .clicked()
+                                        {
+                                            self.leave_room();
+                                        }
                                     } else {
                                         let tunnel_ready = st.peers.iter().any(|p| p.connected);
                                         let (box_bg, box_border, title_col, title_txt) =
@@ -581,6 +584,13 @@ impl eframe::App for MochiApp {
                                                     self.copy_text(resp, "Response code");
                                                 }
                                             });
+                                        }
+
+                                        ui.add_space(16.0);
+                                        if primary_button(ui, "Leave Room", ACCENT_ROSE, 150.0)
+                                            .clicked()
+                                        {
+                                            self.leave_room();
                                         }
                                     }
                                 });
@@ -807,6 +817,45 @@ fn window_control_button(ui: &mut egui::Ui, kind: WindowControl) -> egui::Respon
         }
     }
 
+    resp
+}
+
+fn power_circle_button(
+    ui: &mut egui::Ui,
+    fill: egui::Color32,
+    icon_color: egui::Color32,
+) -> egui::Response {
+    let size = egui::vec2(44.0, 44.0);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let center = rect.center();
+        let bg = if resp.hovered() {
+            fill.gamma_multiply(1.08)
+        } else {
+            fill
+        };
+        ui.painter().circle_filled(center, 22.0, bg);
+
+        let stroke = egui::Stroke::new(2.2, icon_color);
+        let r = 8.0;
+        let start_angle = -std::f32::consts::FRAC_PI_2 + 0.55;
+        let end_angle = start_angle + std::f32::consts::TAU - 1.1;
+        let steps = 24;
+        let mut pts = Vec::with_capacity(steps + 1);
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            let a = start_angle + t * (end_angle - start_angle);
+            pts.push(egui::pos2(center.x + r * a.cos(), center.y + r * a.sin()));
+        }
+        ui.painter().add(egui::Shape::line(pts, stroke));
+        ui.painter().line_segment(
+            [
+                egui::pos2(center.x, center.y - r - 2.0),
+                egui::pos2(center.x, center.y - 1.0),
+            ],
+            stroke,
+        );
+    }
     resp
 }
 
