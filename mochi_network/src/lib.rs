@@ -1,6 +1,7 @@
 pub mod crypto;
 pub mod engine;
 pub mod protocol;
+pub mod relay;
 pub mod stun;
 
 use engine::MochiEngine;
